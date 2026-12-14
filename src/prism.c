@@ -20046,6 +20046,9 @@ parse_regexp(pm_parser_t *parser, uint16_t depth) {
     }
 
     pm_node_list_t parts = { 0 };
+#ifdef PRISM_BUILD_NARAKU
+    pm_regexp_parts_offsets_t parts_offsets = { 0 };
+#endif
 
     if (match1(parser, PM_TOKEN_STRING_CONTENT)) {
         // In this case we've hit string content so we know the regular
@@ -20081,14 +20084,26 @@ parse_regexp(pm_parser_t *parser, uint16_t depth) {
         }
 
         pm_node_list_open_append(&parser->node_chunks, &parts, part);
+#ifdef PRISM_BUILD_NARAKU
+        pm_regexp_parts_offsets_append(parser, &parts_offsets, offsets);
+#endif
     }
 
     // Now that we're here and we have interpolation, we'll parse all of the
     // parts into the list.
     pm_node_t *part;
     while (!match2(parser, PM_TOKEN_REGEXP_END, PM_TOKEN_EOF)) {
+#ifdef PRISM_BUILD_NARAKU
+        /* The places of string content are those of the current token, which
+         * the part takes. */
+        pm_regexp_offsets_t offsets = match1(parser, PM_TOKEN_STRING_CONTENT) ? parser->current_regexp_offsets : (pm_regexp_offsets_t) { 0 };
+#endif
+
         if ((part = parse_string_part(parser, (uint16_t) (depth + 1))) != NULL) {
             pm_node_list_open_append(&parser->node_chunks, &parts, part);
+#ifdef PRISM_BUILD_NARAKU
+            pm_regexp_parts_offsets_append(parser, &parts_offsets, offsets);
+#endif
         }
     }
 
@@ -20105,7 +20120,11 @@ parse_regexp(pm_parser_t *parser, uint16_t depth) {
     /* A regular expression that is not terminated is still validated, as the
      * content up to the end of the file, so its errors are reported too. */
     pm_interpolated_regular_expression_node_t *interpolated = pm_interpolated_regular_expression_node_create(parser, &opening, &parts, &closing);
+#ifdef PRISM_BUILD_NARAKU
+    pm_regexp_parse_interpolated(parser, interpolated, &parts_offsets);
+#else
     pm_regexp_parse_interpolated(parser, interpolated);
+#endif
 
     return UP(interpolated);
 }

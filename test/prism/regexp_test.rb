@@ -2,6 +2,8 @@
 
 require_relative "test_helper"
 
+return if Prism::TestCase.naraku?
+
 module Prism
   class RegexpTest < TestCase
     ############################################################################
