@@ -84,6 +84,13 @@ typedef struct {
 void pm_regexp_parts_offsets_append(pm_parser_t *parser, pm_regexp_parts_offsets_t *list, pm_regexp_offsets_t offsets);
 
 /*
+ * Read the value of the regexp_feature_set magic comment into the given
+ * switches, as the bits of pm_regexp_feature_t. If the value is invalid, this
+ * returns false and leaves the switches alone.
+ */
+bool pm_regexp_feature_set_read(const uint8_t *value_start, uint32_t value_length, uint32_t *features);
+
+/*
  * Validate a regular expression with interpolation, given the places where its
  * string parts stop lining up with the source. Clear the static literal flag
  * when each evaluation needs a fresh regexp, and check the text written in it.

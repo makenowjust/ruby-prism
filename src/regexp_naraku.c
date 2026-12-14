@@ -7,6 +7,7 @@ typedef int pm_regexp_naraku_unused_t;
 #else
 
 #include "prism/internal/regexp.h"
+#include "prism/naraku.h"
 
 #include "prism/compiler/branch.h"
 #include "prism/compiler/inline.h"
@@ -482,14 +483,26 @@ pm_regexp_naraku_error(void *data, nk_error_t error, size_t offset, size_t lengt
 
 /**
  * Return the options that Naraku parses a pattern with: the options of the
- * regular expression, and the stack that is left to the parser of the source.
+ * regular expression, the switches of the regexp_feature_set magic comment, and
+ * the stack that is left to the parser of the source.
  */
 static nk_parser_options_t
 pm_regexp_naraku_options(const pm_parser_t *parser, pm_node_flags_t flags) {
+    uint32_t features = parser->regexp_feature_set;
+
     nk_parser_options_t options = nk_parser_options_default();
     options.extended_mode = (flags & PM_REGULAR_EXPRESSION_FLAGS_EXTENDED) != 0;
     options.ignore_case = (flags & PM_REGULAR_EXPRESSION_FLAGS_IGNORE_CASE) != 0;
     options.dot_allows_newline = (flags & PM_REGULAR_EXPRESSION_FLAGS_MULTI_LINE) != 0;
+    options.class_sets = (features & PM_REGEXP_FEATURE_CLASS_SETS) != 0;
+    options.string_escapes = (features & PM_REGEXP_FEATURE_STRING_ESCAPES) != 0;
+    options.unicode_consistent = (features & PM_REGEXP_FEATURE_UNICODE_CONSISTENT) != 0;
+    options.strict_escapes = (features & PM_REGEXP_FEATURE_STRICT_ESCAPES) != 0;
+    options.grapheme_cluster_boundaries = (features & PM_REGEXP_FEATURE_GRAPHEME_CLUSTER_BOUNDARIES) != 0;
+    options.strict_assertion_quantifiers = (features & PM_REGEXP_FEATURE_STRICT_ASSERTION_QUANTIFIERS) != 0;
+    options.character_names = (features & PM_REGEXP_FEATURE_CHARACTER_NAMES) != 0;
+    options.possessive_intervals = (features & PM_REGEXP_FEATURE_POSSESSIVE_INTERVALS) != 0;
+    options.strict_class_ranges = (features & PM_REGEXP_FEATURE_STRICT_CLASS_RANGES) != 0;
     options.limits.max_interval_bound = PM_REGEXP_NARAKU_REPEAT_MAXIMUM;
     options.limits.max_parse_depth = PM_REGEXP_NARAKU_DEPTH_MAXIMUM;
     options.limits.max_parse_stack_size = parser->stack_budget;
@@ -1235,6 +1248,116 @@ pm_regexp_parse_interpolated(pm_parser_t *parser, pm_interpolated_regular_expres
     }
 
     pm_buffer_cleanup(&joined.buffer);
+}
+
+/**
+ * The switches of the patterns of regular expressions that the
+ * regexp_feature_set magic comment can turn on and off, by their names.
+ */
+static const struct {
+    /** The name of the switch. */
+    const char *name;
+
+    /** The bit of the switch. */
+    uint32_t feature;
+} pm_regexp_features[] = {
+    { "class_sets", PM_REGEXP_FEATURE_CLASS_SETS },
+    { "string_escapes", PM_REGEXP_FEATURE_STRING_ESCAPES },
+    { "unicode_consistent", PM_REGEXP_FEATURE_UNICODE_CONSISTENT },
+    { "strict_escapes", PM_REGEXP_FEATURE_STRICT_ESCAPES },
+    { "grapheme_cluster_boundaries", PM_REGEXP_FEATURE_GRAPHEME_CLUSTER_BOUNDARIES },
+    { "strict_assertion_quantifiers", PM_REGEXP_FEATURE_STRICT_ASSERTION_QUANTIFIERS },
+    { "character_names", PM_REGEXP_FEATURE_CHARACTER_NAMES },
+    { "possessive_intervals", PM_REGEXP_FEATURE_POSSESSIVE_INTERVALS },
+    { "strict_class_ranges", PM_REGEXP_FEATURE_STRICT_CLASS_RANGES }
+};
+
+/**
+ * The presets of the regexp_feature_set magic comment. A version turns on the
+ * switches that Ruby of that version has, and none turns on nothing.
+ */
+static const struct {
+    /** The name of the preset. */
+    const char *name;
+
+    /** The bits of the switches that the preset turns on. */
+    uint32_t features;
+} pm_regexp_feature_presets[] = {
+    { "none", 0 },
+    {
+        "4.1",
+        PM_REGEXP_FEATURE_CLASS_SETS | PM_REGEXP_FEATURE_STRING_ESCAPES | PM_REGEXP_FEATURE_UNICODE_CONSISTENT |
+        PM_REGEXP_FEATURE_STRICT_ESCAPES | PM_REGEXP_FEATURE_GRAPHEME_CLUSTER_BOUNDARIES |
+        PM_REGEXP_FEATURE_STRICT_ASSERTION_QUANTIFIERS | PM_REGEXP_FEATURE_CHARACTER_NAMES |
+        PM_REGEXP_FEATURE_POSSESSIVE_INTERVALS | PM_REGEXP_FEATURE_STRICT_CLASS_RANGES
+    }
+};
+
+/**
+ * Returns true if the given item of the value of the regexp_feature_set magic
+ * comment is the given name, which matches only exactly.
+ */
+static bool
+pm_regexp_feature_name_p(const uint8_t *item, size_t item_length, const char *name) {
+    return strlen(name) == item_length && memcmp(item, name, item_length) == 0;
+}
+
+/**
+ * Read the value of the regexp_feature_set magic comment into the given
+ * switches. The value is presets and names of switches separated by commas,
+ * applied from left to right: a preset turns on its switches, a name turns on
+ * its switch, and a name after a dash turns off its switch. If any item is
+ * unknown or empty, this returns false and leaves the switches alone.
+ */
+bool
+pm_regexp_feature_set_read(const uint8_t *value_start, uint32_t value_length, uint32_t *features) {
+    const uint8_t *cursor = value_start;
+    const uint8_t *end = value_start + value_length;
+    uint32_t result = 0;
+
+    while (true) {
+        const uint8_t *item_end = pm_memchr(cursor, ',', (size_t) (end - cursor));
+        if (item_end == NULL) item_end = end;
+
+        bool off = cursor < item_end && *cursor == '-';
+        const uint8_t *name = off ? cursor + 1 : cursor;
+        size_t name_length = (size_t) (item_end - name);
+        bool found = false;
+
+        for (size_t index = 0; !found && index < sizeof(pm_regexp_features) / sizeof(pm_regexp_features[0]); index++) {
+            if (pm_regexp_feature_name_p(name, name_length, pm_regexp_features[index].name)) {
+                if (off) {
+                    result &= ~pm_regexp_features[index].feature;
+                } else {
+                    result |= pm_regexp_features[index].feature;
+                }
+                found = true;
+            }
+        }
+
+        for (size_t index = 0; !found && !off && index < sizeof(pm_regexp_feature_presets) / sizeof(pm_regexp_feature_presets[0]); index++) {
+            if (pm_regexp_feature_name_p(name, name_length, pm_regexp_feature_presets[index].name)) {
+                result |= pm_regexp_feature_presets[index].features;
+                found = true;
+            }
+        }
+
+        if (!found) return false;
+        if (item_end == end) break;
+        cursor = item_end + 1;
+    }
+
+    *features = result;
+    return true;
+}
+
+/**
+ * Returns the switches of the patterns of regular expressions that the
+ * regexp_feature_set magic comment turns on.
+ */
+uint32_t
+pm_parser_regexp_feature_set(const pm_parser_t *parser) {
+    return parser->regexp_feature_set;
 }
 
 #endif

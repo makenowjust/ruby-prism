@@ -7920,6 +7920,19 @@ parser_lex_magic_comment(pm_parser_t *parser, bool semantic_token_seen, bool acc
                     }
                 }
                 break;
+#ifdef PRISM_BUILD_NARAKU
+            case 18:
+                if (parser_magic_comment_key_p(key_start, key_length, "regexp_feature_set")) {
+                    /* As with frozen_string_literal, we only want to handle it
+                     * if it is before any semantic tokens have been seen. */
+                    if (semantic_token_seen) {
+                        pm_parser_warn_token(parser, &parser->current, PM_WARN_IGNORED_REGEXP_FEATURE_SET);
+                    } else if (!pm_regexp_feature_set_read(value_start, value_length, &parser->regexp_feature_set)) {
+                        pm_parser_warn_invalid_magic_comment_value(parser, "regexp_feature_set", key_length, value_start, value_length);
+                    }
+                }
+                break;
+#endif
             case 21:
                 if (parser_magic_comment_key_p(key_start, key_length, "frozen_string_literal")) {
                     /* We only want to handle frozen string literal comments if

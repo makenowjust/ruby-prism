@@ -119,6 +119,7 @@ Gem::Specification.new do |spec|
     "include/prism/json.h",
     "include/prism/line_offset_list.h",
     "include/prism/magic_comments.h",
+    "include/prism/naraku.h",
     "include/prism/node.h",
     "include/prism/node.hpp",
     "include/prism/node_type.hpp",
