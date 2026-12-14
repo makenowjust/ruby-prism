@@ -87,6 +87,7 @@ Gem::Specification.new do |spec|
     "include/prism/internal/magic_comments.h",
     "include/prism/internal/memchr.h",
     "include/prism/internal/memequal.h",
+    "include/prism/internal/naraku/naraku_xallocator.h",
     "include/prism/internal/node.h",
     "include/prism/internal/oom.h",
     "include/prism/internal/overflow.h",

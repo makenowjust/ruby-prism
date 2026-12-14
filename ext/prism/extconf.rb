@@ -16,6 +16,11 @@ if ARGV.delete("--help")
               Enable minimal build.
               You may also set the PRISM_BUILD_MINIMAL environment variable.
 
+          --enable-build-naraku
+              Enable build with Naraku (the copy in naraku/) for the encodings
+              and the patterns of regular expressions.
+              You may also set the PRISM_BUILD_NARAKU environment variable.
+
           --enable-build-ndebug
               Enable build without assertions.
               You may also set the PRISM_BUILD_NDEBUG environment variable.
@@ -38,6 +43,9 @@ if ARGV.delete("--help")
 
           PRISM_BUILD_MINIMAL
               Equivalent to `--enable-build-minimal` when set, even if nil or blank.
+
+          PRISM_BUILD_NARAKU
+              Equivalent to `--enable-build-naraku` when set, even if nil or blank.
 
           PRISM_BUILD_NDEBUG
               Equivalent to `--enable-build-ndebug` when set, even if nil or blank.
@@ -121,7 +129,8 @@ end
 # set of defines that comprise the minimal set. This causes the parser to be
 # built with minimal features, necessary for stripping out functionality when
 # the size of the final built artifact is a concern.
-if enable_config("build-minimal", ENV["PRISM_BUILD_MINIMAL"] || false)
+build_minimal = enable_config("build-minimal", ENV["PRISM_BUILD_MINIMAL"] || false)
+if build_minimal
   append_cflags("-DPRISM_BUILD_MINIMAL")
 end
 
@@ -171,6 +180,37 @@ end
 
 $srcs = src_list("$(srcdir)") + add_libprism_source("$(srcdir)/../../src")
 $headers += Dir["#{$srcdir}/../../include/**/*.h"]
+
+# If `--enable-build-naraku` is passed to this script or the
+# `PRISM_BUILD_NARAKU` environment variable is defined, we'll build with the
+# `PRISM_BUILD_NARAKU` macro defined. The questions about the characters of the
+# encodings, and the patterns of the regular expressions, are then answered by
+# Naraku, from the copy of the sources of Naraku that prism needs in naraku/
+# (`rake naraku:sync`). The sources that Naraku lists for prism
+# (NARAKU_PRISM_BUILD_SOURCES in its prism_sources.mk, or
+# NARAKU_PRISM_MINIMAL_BUILD_SOURCES for the minimal build; paths from the root
+# of Naraku, read from the `NAME = ...` lines of the file with their `\`
+# continuations) are compiled through files of this directory that include
+# them, since some of their names are also the names of sources of prism.
+# Naraku allocates with the allocator of prism (NARAKU_XALLOCATOR, with
+# include/prism/internal/naraku/naraku_xallocator.h).
+if enable_config("build-naraku", ENV["PRISM_BUILD_NARAKU"] || false)
+  append_cflags("-DPRISM_BUILD_NARAKU")
+  naraku = File.expand_path("../../naraku", __dir__)
+  append_cflags("-DNARAKU_XALLOCATOR")
+  $INCFLAGS << " -I#{naraku}/include"
+  $INCFLAGS << " -I#{File.expand_path("../../include/prism/internal/naraku", __dir__)}"
+  sources_mk = "#{naraku}/prism_sources.mk"
+  variable = build_minimal ? "NARAKU_PRISM_MINIMAL_BUILD_SOURCES" : "NARAKU_PRISM_BUILD_SOURCES"
+  lists = File.read(sources_mk).gsub(/\\\n/, " ").scan(/^(\w+)[ \t]*=(.*)$/).to_h
+  sources = lists.fetch(variable) { raise "#{variable} is not in #{sources_mk}" }.split
+  sources.each do |source|
+    wrapper = "naraku_#{File.basename(source)}"
+    File.write(wrapper, "#include \"#{naraku}/#{source}\"\n")
+    $srcs << wrapper
+  end
+  $headers += Dir["#{naraku}/include/**/*.h", "#{naraku}/src/**/*.h"]
+end
 
 # Finally, we'll create the `Makefile` that is going to be used to configure and
 # build the C extension.

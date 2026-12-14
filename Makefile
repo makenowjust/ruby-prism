@@ -22,6 +22,9 @@ endif
 ifneq ($(origin PRISM_BUILD_MINIMAL),undefined)
 CPPFLAGS += -DPRISM_BUILD_MINIMAL
 endif
+ifneq ($(origin PRISM_BUILD_NARAKU),undefined)
+CPPFLAGS += -DPRISM_BUILD_NARAKU
+endif
 ifneq ($(origin PRISM_BUILD_NDEBUG),undefined)
 CPPFLAGS += -DNDEBUG=1
 endif
@@ -60,6 +63,34 @@ HEADERS := $(wildcard include/*.h include/*/*.h include/*/*/*.h)
 SOURCES := $(wildcard src/*.c src/*/*.c)
 SHARED_OBJECTS := $(subst src/,build/shared/,$(SOURCES:.c=.o))
 STATIC_OBJECTS := $(subst src/,build/static/,$(SOURCES:.c=.o))
+
+# In the variant with Naraku (PRISM_BUILD_NARAKU), the questions about the
+# characters of the encodings, and the patterns of the regular expressions, are
+# answered by Naraku, from the copy of the sources of Naraku that prism needs in
+# naraku/ (`rake naraku:sync`). The sources that
+# Naraku lists for prism (NARAKU_PRISM_BUILD_SOURCES in its prism_sources.mk,
+# paths from the root of Naraku) are built into the libraries with the same
+# flags as the sources of prism. The minimal build takes
+# NARAKU_PRISM_MINIMAL_BUILD_SOURCES, with only the encodings of the minimal
+# build. Naraku allocates with the allocator of prism (NARAKU_XALLOCATOR, with
+# include/prism/internal/naraku/naraku_xallocator.h).
+ifneq ($(origin PRISM_BUILD_NARAKU),undefined)
+include naraku/prism_sources.mk
+NARAKU_SOURCES_VARIABLE := NARAKU_PRISM_BUILD_SOURCES
+ifneq ($(origin PRISM_BUILD_MINIMAL),undefined)
+NARAKU_SOURCES_VARIABLE := NARAKU_PRISM_MINIMAL_BUILD_SOURCES
+endif
+ifneq ($(filter minimal,$(MAKECMDGOALS)),)
+NARAKU_SOURCES_VARIABLE := NARAKU_PRISM_MINIMAL_BUILD_SOURCES
+endif
+NARAKU_SOURCES := $(addprefix naraku/,$($(NARAKU_SOURCES_VARIABLE)))
+NARAKU_HEADERS := $(shell find naraku -name "*.h")
+CPPFLAGS += -DNARAKU_XALLOCATOR -Inaraku/include -Iinclude/prism/internal/naraku
+HEADERS += $(NARAKU_HEADERS) include/prism/internal/naraku/naraku_xallocator.h
+SOURCES += $(NARAKU_SOURCES)
+SHARED_OBJECTS += $(patsubst naraku/src/%.c,build/shared/naraku/%.o,$(NARAKU_SOURCES))
+STATIC_OBJECTS += $(patsubst naraku/src/%.c,build/static/naraku/%.o,$(NARAKU_SOURCES))
+endif
 
 # The objects depend on the flags they are compiled with as well as on their
 # sources. Make only compares timestamps, so build/.flags records the flags and
@@ -159,6 +190,16 @@ build/shared/%.o: src/%.c Makefile $(HEADERS) build/.flags
 	$(Q) $(CC) $(DEBUG_FLAGS) -DPRISM_EXPORT_SYMBOLS $(CPPFLAGS) $(CFLAGS) $(OPTFLAGS) -c -o $@ $<
 
 build/static/%.o: src/%.c Makefile $(HEADERS) build/.flags
+	$(ECHO) "compiling $@"
+	$(Q) $(MAKEDIRS) $(@D)
+	$(Q) $(CC) $(DEBUG_FLAGS) $(CPPFLAGS) $(CFLAGS) $(OPTFLAGS) -c -o $@ $<
+
+build/shared/naraku/%.o: naraku/src/%.c Makefile $(HEADERS) build/.flags
+	$(ECHO) "compiling $@"
+	$(Q) $(MAKEDIRS) $(@D)
+	$(Q) $(CC) $(DEBUG_FLAGS) -DPRISM_EXPORT_SYMBOLS $(CPPFLAGS) $(CFLAGS) $(OPTFLAGS) -c -o $@ $<
+
+build/static/naraku/%.o: naraku/src/%.c Makefile $(HEADERS) build/.flags
 	$(ECHO) "compiling $@"
 	$(Q) $(MAKEDIRS) $(@D)
 	$(Q) $(CC) $(DEBUG_FLAGS) $(CPPFLAGS) $(CFLAGS) $(OPTFLAGS) -c -o $@ $<
